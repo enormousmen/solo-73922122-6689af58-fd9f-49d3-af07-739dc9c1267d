@@ -1,23 +1,61 @@
 name: ntp-probe
 
 services:
+  # 对内网设备提供 API(默认 8000/tcp) 与 NTP(默认 123/udp) 的授时服务。
+  # 服务名沿用基线的 api（另加网络别名 ntp），宿主机端口可用
+  # API_HOST_PORT / NTP_HOST_PORT 覆盖。
   api:
     build: ./app
     image: ntp-probe-app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports:
-      - "8000:8000"
+      - "${API_HOST_PORT:-8000}:8000"
+      - "${NTP_HOST_PORT:-123}:123/udp"
     environment:
+      NTP_UPSTREAM_HOST: ntp-source
+      NTP_UPSTREAM_PORT: "123"
+      NTP_LISTEN_HOST: "0.0.0.0"
+      NTP_LISTEN_PORT: "123"
+      SOURCE_CONTROL_HOST: ntp-source
+      SOURCE_CONTROL_PORT: "8001"
+      SAMPLE_INTERVAL_SECONDS: "1"
+      SAMPLE_TIMEOUT_SECONDS: "1"
+      SAMPLE_MAX_AGE_SECONDS: "5"
+      SYNC_TOLERANCE_SECONDS: "0.05"
+      RECOVERY_LIMIT_SECONDS: "2"
+      RECOVERY_DEADLINE_SECONDS: "8"
+      # 旧 /probe 双路探测仍指向基线的 ntp-a / ntp-b
       NTP_A_HOST: ntp-a
       NTP_A_PORT: "123"
       NTP_B_HOST: ntp-b
       NTP_B_PORT: "123"
       PROBE_TIMEOUT_SECONDS: "1.0"
     depends_on:
+      - ntp-source
       - ntp-a
       - ntp-b
+    networks:
+      default:
+        aliases:
+          - ntp
 
-  # 候选时源 A：比真实时间快 2.5s，回包快（0.15s）
+  # 授时服务每秒取样的唯一模拟时源：初始与真实时间对齐、回包 50ms。
+  # 带 HTTP 控制面 8001，可运行时停答/恢复/拨动偏移（演示用，主 API 会代理）。
+  ntp-source:
+    build: ./app
+    image: ntp-probe-app
+    command: ["python", "-m", "app.mock_server"]
+    environment:
+      SERVER_PORT: "123"
+      SERVER_OFFSET_SECONDS: "0"
+      SERVER_DELAY_SECONDS: "0.05"
+      CONTROL_PORT: "8001"
+    ports:
+      - "${SOURCE_CONTROL_HOST_PORT:-8001}:8001"
+
+  # 基线候选时源 A：比真实时间快 2.5s，回包快（0.15s），供旧 /probe 与 demo_probe.sh
   ntp-a:
+    build: ./app
     image: ntp-probe-app
     command: ["python", "-m", "app.mock_server"]
     environment:
@@ -25,8 +63,9 @@ services:
       SERVER_OFFSET_SECONDS: "2.5"
       SERVER_DELAY_SECONDS: "0.15"
 
-  # 候选时源 B：比真实时间慢 1.2s，回包慢（0.7s）
+  # 基线候选时源 B：比真实时间慢 1.2s，回包慢（0.7s）
   ntp-b:
+    build: ./app
     image: ntp-probe-app
     command: ["python", "-m", "app.mock_server"]
     environment:

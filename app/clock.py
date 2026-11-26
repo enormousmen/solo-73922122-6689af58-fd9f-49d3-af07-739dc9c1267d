@@ -12,6 +12,9 @@ from __future__ import annotations
 import threading
 import time
 
+# 连续驯服钟定义在独立模块；这里再导出，方便 ``from app.clock import DisciplinedClock``
+from .discipline import DisciplinedClock  # noqa: F401
+
 
 class WallClock:
     def __init__(self) -> None:
